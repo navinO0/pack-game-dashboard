@@ -196,7 +196,7 @@ export default function PlayersPage() {
         )}
 
         {loading ? (
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {[1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-48 w-full rounded-lg" />
             ))}
@@ -216,7 +216,7 @@ export default function PlayersPage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {players.map((player) => (
               <Card key={player.id} className="transition-colors hover:border-foreground/20">
                 <CardContent className="p-5 space-y-4">

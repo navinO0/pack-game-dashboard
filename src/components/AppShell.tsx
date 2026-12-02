@@ -12,6 +12,8 @@ import {
   LogOut,
   Menu,
   X,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";                                                                                                                  
 import { Button } from "@/components/ui/button";
@@ -42,11 +44,37 @@ function getInitials(name?: string): string {
     .join("");
 }
 
+const SIDEBAR_STORAGE_KEY = "packscore-sidebar-collapsed";
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+      if (saved === "true") {
+        setSidebarCollapsed(true);
+      }
+    } catch {
+      // ignore storage access errors
+    }
+  }, []);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage access errors
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -82,31 +110,54 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return "PackScore Pro";
   })();
 
-  const SidebarBody = (
+  const renderSidebarBody = (collapsed: boolean) => (
     <div className="flex h-full flex-col bg-card">
       {/* Brand */}
-      <div className="flex h-16 items-center justify-between px-5 border-b">
+      <div
+        className={cn(
+          "flex h-16 items-center border-b",
+          collapsed ? "justify-center px-2" : "justify-between px-4"
+        )}
+      >
         <Link
           href="/"
           onClick={() => setMobileOpen(false)}
-          className="flex items-center gap-2.5"
+          title={collapsed ? "PackScore Pro" : undefined}
+          className={cn(
+            "flex items-center min-w-0",
+            collapsed ? "justify-center" : "gap-2.5"
+          )}
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
             <Trophy className="h-4 w-4" />
           </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-semibold tracking-tight leading-none">
-              PackScore Pro
-            </span>
-            <span className="text-[11px] text-muted-foreground mt-0.5">
-              Score &amp; Prize Manager
-            </span>
-          </div>
+          {!collapsed && (
+            <div className="flex flex-col min-w-0">
+              <span className="truncate text-sm font-semibold tracking-tight leading-none">
+                PackScore Pro
+              </span>
+              <span className="truncate text-[11px] text-muted-foreground mt-0.5">
+                Score &amp; Prize Manager
+              </span>
+            </div>
+          )}
         </Link>
+        {!collapsed && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="hidden lg:inline-flex h-8 w-8 shrink-0 text-muted-foreground"
+            onClick={toggleSidebarCollapsed}
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon"
-          className="lg:hidden h-8 w-8"
+          className="lg:hidden h-8 w-8 shrink-0"
           onClick={() => setMobileOpen(false)}
           aria-label="Close navigation"
         >
@@ -115,10 +166,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 space-y-1 p-3">
-        <p className="px-3 pb-1.5 pt-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-          Navigation
-        </p>
+      <nav className={cn("flex-1 space-y-1", collapsed ? "p-2" : "p-3")}>
+        {!collapsed && (
+          <p className="px-3 pb-1.5 pt-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            Navigation
+          </p>
+        )}
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = isRouteActive(item.href);
@@ -127,58 +180,104 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               key={item.href}
               href={item.href}
               onClick={() => setMobileOpen(false)}
+              title={collapsed ? item.label : undefined}
+              aria-label={item.label}
               className={cn(
-                "flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors",
+                "flex h-10 items-center rounded-md text-sm font-medium transition-colors",
+                collapsed ? "justify-center px-0 w-11 mx-auto" : "gap-3 px-3",
                 active
                   ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
               )}
             >
               <Icon className="h-4 w-4 shrink-0" />
-              <span>{item.label}</span>
+              {!collapsed && <span className="truncate">{item.label}</span>}
             </Link>
           );
         })}
       </nav>
 
+      {/* Expand Toggle Button inside collapsed sidebar */}
+      {collapsed && (
+        <div className="px-2 pb-2 hidden lg:flex justify-center">
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={toggleSidebarCollapsed}
+            className="h-9 w-11 text-muted-foreground"
+            title="Expand sidebar"
+            aria-label="Expand sidebar"
+          >
+            <PanelLeftOpen className="h-4 w-4" />
+          </Button>
+        </div>
+      )}
+
       {/* Account Footer */}
-      <div className="p-3 border-t">
-        <div className="flex items-center justify-between gap-2 rounded-md p-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Avatar className="h-8 w-8 border">
+      <div className={cn("border-t", collapsed ? "p-2" : "p-3")}>
+        {collapsed ? (
+          <div className="flex flex-col items-center gap-2 py-1">
+            <Avatar className="h-8 w-8 border" title={user?.name || "Host"}>
               <AvatarFallback className="bg-secondary text-xs font-semibold">
                 {getInitials(user?.name)}
               </AvatarFallback>
             </Avatar>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium leading-none">
-                {user?.name || "Host"}
-              </p>
-              <p className="truncate text-xs text-muted-foreground mt-1">
-                {user?.email || ""}
-              </p>
-            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleLogout}
+              className="h-8 w-8 text-muted-foreground hover:text-destructive"
+              title="Sign Out"
+              aria-label="Sign Out"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={handleLogout}
-            className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
-            title="Sign Out"
-            aria-label="Sign Out"
-          >
-            <LogOut className="h-4 w-4" />
-          </Button>
-        </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2 rounded-md p-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Avatar className="h-8 w-8 border">
+                <AvatarFallback className="bg-secondary text-xs font-semibold">
+                  {getInitials(user?.name)}
+                </AvatarFallback>
+              </Avatar>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium leading-none">
+                  {user?.name || "Host"}
+                </p>
+                <p className="truncate text-xs text-muted-foreground mt-1">
+                  {user?.email || ""}
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={handleLogout}
+              className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+              title="Sign Out"
+              aria-label="Sign Out"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );
 
   return (
     <div className="min-h-[100dvh] bg-background overflow-x-clip">
-      {/* Desktop Fixed Sidebar */}
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:w-64 lg:flex-col border-r bg-card no-print">
-        <div className="h-full overflow-y-auto">{SidebarBody}</div>
+      {/* Desktop Fixed Collapsible Sidebar */}
+      <aside
+        className={cn(
+          "hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex lg:flex-col border-r bg-card transition-[width] duration-200 no-print",
+          sidebarCollapsed ? "lg:w-[72px]" : "lg:w-64"
+        )}
+      >
+        <div className="h-full overflow-y-auto overflow-x-hidden">
+          {renderSidebarBody(sidebarCollapsed)}
+        </div>
       </aside>
 
       {/* Mobile Drawer Overlay */}
@@ -189,13 +288,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={() => setMobileOpen(false)}
           />
           <div className="relative z-10 w-72 max-w-[82vw] h-full shadow-xl">
-            {SidebarBody}
+            {renderSidebarBody(false)}
           </div>
         </div>
       )}
 
-      {/* Main Content Column */}
-      <div className="flex min-h-[100dvh] flex-1 flex-col min-w-0 lg:pl-64">
+      {/* Main Content Column (Full Desktop Width) */}
+      <div
+        className={cn(
+          "flex min-h-[100dvh] flex-1 flex-col min-w-0 transition-[padding] duration-200",
+          sidebarCollapsed ? "lg:pl-[72px]" : "lg:pl-64"
+        )}
+      >
         {/* Top Bar */}
         <header className="sticky top-0 z-30 flex h-14 sm:h-16 items-center justify-between gap-3 border-b bg-card/95 backdrop-blur px-3 sm:px-6 lg:px-8 no-print">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -207,6 +311,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               aria-label="Open menu"
             >
               <Menu className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="outline"
+              size="icon"
+              className="hidden lg:inline-flex h-9 w-9 shrink-0"
+              onClick={toggleSidebarCollapsed}
+              title={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}
+              aria-label={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"}
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="h-4 w-4" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" />
+              )}
             </Button>
             <span className="truncate text-sm sm:text-base font-semibold text-foreground">
               {pageTitle}
@@ -223,8 +341,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {/* Page Container (extra bottom padding on mobile for bottom nav bar) */}
-        <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 pb-24 lg:pb-8">
+        {/* Full-Width Page Container */}
+        <main className="flex-1 w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 pb-24 lg:pb-8">
           {children}
         </main>
 

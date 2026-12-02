@@ -15,12 +15,13 @@ import {
   Trash2,
   Loader2,
   Coins,
+  Shuffle,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { EditGameDialog } from "@/components/EditGameDialog";
 import { FulfillBetDialog } from "@/components/FulfillBetDialog";
 import { formatCurrency, formatDateTime } from "@/lib/format";
-import { ordinalLabel } from "@/lib/game-engine";
+import { computeShufflerSchedule, ordinalLabel } from "@/lib/game-engine";
 import {
   Card,
   CardContent,
@@ -186,6 +187,19 @@ export default function GameResultsPage() {
     game.distributionMode === "ELIMINATION_CONTRIBUTION"
       ? eliminatedOrdered.reduce((sum, p) => sum + p.payoutAmount, 0)
       : game.players.reduce((sum, p) => sum + p.payoutAmount, 0);
+
+  const shufflerSchedule = computeShufflerSchedule(
+    game.players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      seatOrder: p.seatOrder,
+      isEliminated: p.isEliminated,
+    })),
+    game.rounds.map((r) => ({
+      roundNumber: r.roundNumber,
+      participantIds: r.scores.map((s) => s.gamePlayerId),
+    }))
+  );
 
   return (
     <AppShell>
@@ -489,10 +503,17 @@ export default function GameResultsPage() {
             <div className="space-y-3 sm:hidden">
               {game.rounds.map((round) => {
                 const scoreMap = new Map(round.scores.map((s) => [s.gamePlayerId, s]));
+                const roundShuffler = shufflerSchedule.shufflerByRound[round.roundNumber];
                 return (
                   <div key={round.id} className="rounded-lg border p-3.5 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-sm font-bold">Round {round.roundNumber}</span>
+                      {roundShuffler && (
+                        <Badge variant="outline" className="text-[10px] gap-1">
+                          <Shuffle className="h-2.5 w-2.5" />
+                          Shuffler: {roundShuffler.name}
+                        </Badge>
+                      )}
                     </div>
                     {round.resultSummary && (
                       <p className="text-xs text-muted-foreground leading-snug">
@@ -553,10 +574,19 @@ export default function GameResultsPage() {
                 <TableBody>
                   {game.rounds.map((round) => {
                     const scoreMap = new Map(round.scores.map((s) => [s.gamePlayerId, s]));
+                    const roundShuffler = shufflerSchedule.shufflerByRound[round.roundNumber];
                     return (
                       <TableRow key={round.id}>
                         <TableCell className="align-top">
-                          <span className="font-mono font-semibold">Round {round.roundNumber}</span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono font-semibold">Round {round.roundNumber}</span>
+                            {roundShuffler && (
+                              <Badge variant="outline" className="text-[10px] gap-1">
+                                <Shuffle className="h-2.5 w-2.5" />
+                                {roundShuffler.name}
+                              </Badge>
+                            )}
+                          </div>
                           {round.resultSummary && (
                             <p className="mt-0.5 text-[11px] text-muted-foreground leading-snug">
                               {round.resultSummary}

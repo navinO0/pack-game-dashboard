@@ -470,3 +470,102 @@ export function calculateFinalPayouts(
 
   return results;
 }
+
+export interface ShufflerPlayerRef {
+  id: string;
+  name: string;
+  seatOrder: number;
+  isEliminated: boolean;
+}
+
+export interface ShufflerRoundRef {
+  roundNumber: number;
+  participantIds?: string[];
+}
+
+export interface ShufflerEntry {
+  roundNumber: number;
+  gamePlayerId: string;
+  name: string;
+  seatOrder: number;
+}
+
+export interface ShufflerSchedule {
+  shufflerByRound: Record<number, ShufflerEntry>;
+  currentShuffler: ShufflerEntry | null;
+  nextShuffler: ShufflerEntry | null;
+  upcomingRotation: ShufflerEntry[];
+}
+
+function pickNextInSeatOrder(
+  candidates: ShufflerPlayerRef[],
+  afterSeatOrder: number | null
+): ShufflerPlayerRef | null {
+  if (candidates.length === 0) return null;
+  if (afterSeatOrder === null) return candidates[0];
+  return candidates.find((p) => p.seatOrder > afterSeatOrder) ?? candidates[0];
+}
+
+/**
+ * Computes who shuffles cards one by one across every round in circular seatOrder,
+ * automatically skipping eliminated players while keeping turn order intact.
+ */
+export function computeShufflerSchedule(
+  players: ShufflerPlayerRef[],
+  rounds: ShufflerRoundRef[]
+): ShufflerSchedule {
+  const allSorted = [...players].sort((a, b) => a.seatOrder - b.seatOrder);
+  const activeSorted = allSorted.filter((p) => !p.isEliminated);
+  const roundsSorted = [...rounds].sort((a, b) => a.roundNumber - b.roundNumber);
+
+  const shufflerByRound: Record<number, ShufflerEntry> = {};
+  let lastSeatOrder: number | null = null;
+
+  for (const round of roundsSorted) {
+    const hasParticipants = round.participantIds && round.participantIds.length > 0;
+    const participantSet = hasParticipants ? new Set(round.participantIds) : null;
+    const candidates = participantSet
+      ? allSorted.filter((p) => participantSet.has(p.id))
+      : allSorted;
+    const pool = candidates.length > 0 ? candidates : allSorted;
+
+    const picked = pickNextInSeatOrder(pool, lastSeatOrder);
+    if (picked) {
+      shufflerByRound[round.roundNumber] = {
+        roundNumber: round.roundNumber,
+        gamePlayerId: picked.id,
+        name: picked.name,
+        seatOrder: picked.seatOrder,
+      };
+      lastSeatOrder = picked.seatOrder;
+    }
+  }
+
+  const nextRoundNum =
+    (roundsSorted.length > 0 ? roundsSorted[roundsSorted.length - 1].roundNumber : 0) + 1;
+
+  let upcomingRotation: ShufflerEntry[] = [];
+  if (activeSorted.length >= 2) {
+    const firstUpcoming = pickNextInSeatOrder(activeSorted, lastSeatOrder);
+    if (firstUpcoming) {
+      const startIdx = activeSorted.findIndex((p) => p.id === firstUpcoming.id);
+      const rotated = [
+        ...activeSorted.slice(startIdx),
+        ...activeSorted.slice(0, startIdx),
+      ];
+      upcomingRotation = rotated.map((p, idx) => ({
+        roundNumber: nextRoundNum + idx,
+        gamePlayerId: p.id,
+        name: p.name,
+        seatOrder: p.seatOrder,
+      }));
+    }
+  }
+
+  return {
+    shufflerByRound,
+    currentShuffler: upcomingRotation[0] ?? null,
+    nextShuffler: upcomingRotation[1] ?? null,
+    upcomingRotation,
+  };
+}

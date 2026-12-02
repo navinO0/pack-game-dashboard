@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/auth";
 import { handleApiError } from "@/lib/api-utils";
+import { computeShufflerSchedule } from "@/lib/game-engine";
 
 export async function GET() {
   try {
@@ -44,6 +45,13 @@ export async function GET() {
           players: {
             include: { player: { select: { id: true, name: true } } },
             orderBy: { seatOrder: "asc" },
+          },
+          rounds: {
+            select: {
+              roundNumber: true,
+              scores: { select: { gamePlayerId: true } },
+            },
+            orderBy: { roundNumber: "asc" },
           },
           _count: { select: { rounds: true } },
         },
@@ -109,6 +117,19 @@ export async function GET() {
         };
       }),
       activeGameWatchlist: activeGamesList.map((g) => {
+        const shufflerSchedule = computeShufflerSchedule(
+          g.players.map((gp) => ({
+            id: gp.id,
+            name: gp.player.name,
+            seatOrder: gp.seatOrder,
+            isEliminated: gp.isEliminated,
+          })),
+          g.rounds.map((r) => ({
+            roundNumber: r.roundNumber,
+            participantIds: r.scores.map((s) => s.gamePlayerId),
+          }))
+        );
+
         // Sort active players by closest to elimination first (highest score first),
         // then eliminated players by eliminationOrder
         const sortedPlayers = [...g.players].sort((a, b) => {
@@ -122,10 +143,18 @@ export async function GET() {
           targetScore: g.targetScore,
           betDescription: g.betDescription,
           roundCount: g._count.rounds,
+          nextRoundNumber: g._count.rounds + 1,
+          currentShuffler: shufflerSchedule.currentShuffler,
+          nextShuffler: shufflerSchedule.nextShuffler,
+          shufflerRotation: shufflerSchedule.upcomingRotation,
+          roundShufflers: Object.values(shufflerSchedule.shufflerByRound).sort(
+            (a, b) => a.roundNumber - b.roundNumber
+          ),
           players: sortedPlayers.map((gp) => ({
             id: gp.id,
             playerId: gp.player.id,
             name: gp.player.name,
+            seatOrder: gp.seatOrder,
             totalScore: gp.totalScore,
             isEliminated: gp.isEliminated,
             eliminationOrder: gp.eliminationOrder,

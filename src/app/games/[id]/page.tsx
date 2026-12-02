@@ -22,6 +22,7 @@ import {
   GripVertical,
   ArrowUp,
   ArrowDown,
+  Shuffle,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { EditGameDialog } from "@/components/EditGameDialog";
@@ -30,6 +31,7 @@ import { getScoreRiskStyle } from "@/lib/score-colors";
 import {
   evaluateRound,
   ordinalLabel,
+  computeShufflerSchedule,
   type PlayerRoundState,
   type RoundOutcome,
 } from "@/lib/game-engine";
@@ -218,6 +220,22 @@ export default function ActiveGamePage() {
     () => activePlayers.filter((p) => p.id !== announcerId),
     [activePlayers, announcerId]
   );
+
+  const shufflerSchedule = useMemo(() => {
+    if (!game) return null;
+    return computeShufflerSchedule(
+      game.players.map((p) => ({
+        id: p.id,
+        name: p.name,
+        seatOrder: p.seatOrder,
+        isEliminated: p.isEliminated,
+      })),
+      game.rounds.map((r) => ({
+        roundNumber: r.roundNumber,
+        participantIds: r.scores.map((s) => s.gamePlayerId),
+      }))
+    );
+  }, [game]);
 
   // Triggered when user clicks 0..5 on a player row
   const handleAnnounceClick = (playerId: string, score: number) => {
@@ -703,9 +721,9 @@ export default function ActiveGamePage() {
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
             <span className="font-medium">Live Scoreboard</span>
-            <span className="text-[11px] sm:text-xs">Drag or use arrows to reorder</span>
+            <span className="text-[11px] sm:text-xs">Drag or use arrows to reorder (controls shuffle &amp; tie-break order)</span>
           </div>
-          <div className="grid gap-2.5 sm:gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid gap-2.5 sm:gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
             {game.players.map((player, idx) => {
               const risk = getScoreRiskStyle(
                 player.totalScore,
@@ -723,6 +741,9 @@ export default function ActiveGamePage() {
                 game.status === "ACTIVE" &&
                 game.currentRound > 0 &&
                 player.totalScore === lowestActiveScore;
+              const isCurrentShuffler =
+                game.status === "ACTIVE" &&
+                shufflerSchedule?.currentShuffler?.gamePlayerId === player.id;
 
               return (
                 <Card
@@ -738,6 +759,10 @@ export default function ActiveGamePage() {
                   }}
                   onDragEnd={() => setDragPlayerId(null)}
                   className={`cursor-grab active:cursor-grabbing transition-all ${risk.cardHighlightClass} ${
+                    isCurrentShuffler
+                      ? "border-indigo-500 ring-2 ring-indigo-500/75 shadow-md shadow-indigo-500/15"
+                      : ""
+                  } ${
                     dragPlayerId === player.id ? "opacity-50 scale-[0.98]" : ""
                   }`}
                 >
@@ -803,8 +828,16 @@ export default function ActiveGamePage() {
                     />
 
                     <div className="flex items-center justify-between pt-0.5 text-[10px] text-muted-foreground">
-                      <span>Seat #{idx + 1}</span>
-                      <div className="flex items-center gap-0.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span>Seat #{idx + 1}</span>
+                        {isCurrentShuffler && (
+                          <Badge className="h-4 px-1.5 text-[9px] font-semibold gap-0.5 bg-indigo-600 hover:bg-indigo-600 text-white">
+                            <Shuffle className="h-2.5 w-2.5" />
+                            Shuffler R{nextRoundNumber}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-0.5 shrink-0">
                         <button
                           type="button"
                           disabled={idx === 0 || reordering}
@@ -832,9 +865,9 @@ export default function ActiveGamePage() {
           </div>
         </div>
 
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid gap-6 lg:grid-cols-12">
           {/* Left 2 Columns: Announce Trigger + Scorecard */}
-          <div className="space-y-6 lg:col-span-2">
+          <div className="space-y-6 lg:col-span-8">
             {game.status === "ACTIVE" && (
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0 border-b bg-muted/30">
@@ -858,6 +891,44 @@ export default function ActiveGamePage() {
                 </CardHeader>
 
                 <CardContent className="pt-5 space-y-3">
+                  {shufflerSchedule?.currentShuffler && (
+                    <div className="rounded-lg border border-primary/25 bg-primary/5 p-3.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-sm font-semibold">
+                          <Shuffle className="h-4 w-4 text-primary shrink-0" />
+                          <span>
+                            Round {nextRoundNumber} Card Shuffler:{" "}
+                            <span className="text-primary">
+                              {shufflerSchedule.currentShuffler.name}
+                            </span>
+                          </span>
+                        </div>
+                        {shufflerSchedule.nextShuffler && (
+                          <span className="text-xs text-muted-foreground">
+                            Up next (R{nextRoundNumber + 1}):{" "}
+                            <strong className="text-foreground">
+                              {shufflerSchedule.nextShuffler.name}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-medium text-muted-foreground mr-0.5">
+                          Shuffle Order:
+                        </span>
+                        {shufflerSchedule.upcomingRotation.map((step, idx) => (
+                          <Badge
+                            key={`${step.gamePlayerId}-${step.roundNumber}`}
+                            variant={idx === 0 ? "default" : "outline"}
+                            className="text-[11px] font-medium"
+                          >
+                            R{step.roundNumber}: {step.name}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {activePlayers.map((player) => {
                     const risk = getScoreRiskStyle(
                       player.totalScore,
@@ -865,14 +936,26 @@ export default function ActiveGamePage() {
                       player.isEliminated,
                       player.isWinner
                     );
+                    const isShuffler =
+                      shufflerSchedule?.currentShuffler?.gamePlayerId === player.id;
                     return (
                       <div
                         key={player.id}
-                        className={`flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between ${risk.cardHighlightClass}`}
+                        className={`flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between transition-all ${risk.cardHighlightClass} ${
+                          isShuffler
+                            ? "border-indigo-500 ring-2 ring-indigo-500/70 shadow-sm shadow-indigo-500/10"
+                            : ""
+                        }`}
                       >
                         <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="flex items-center justify-between sm:justify-start sm:gap-3">
+                          <div className="flex items-center justify-between sm:justify-start sm:gap-2.5 flex-wrap">
                             <span className="text-sm font-semibold truncate">{player.name}</span>
+                            {isShuffler && (
+                              <Badge className="bg-indigo-600 hover:bg-indigo-600 text-white text-[10px] px-1.5 gap-1">
+                                <Shuffle className="h-2.5 w-2.5" />
+                                Shuffles R{nextRoundNumber}
+                              </Badge>
+                            )}
                             <span
                               className={`font-mono text-xs tabular-nums ${
                                 risk.isNearElimination
@@ -934,10 +1017,11 @@ export default function ActiveGamePage() {
                     <div className="space-y-3 sm:hidden">
                       {game.rounds.map((round) => {
                         const scoreMap = new Map(round.scores.map((s) => [s.gamePlayerId, s]));
+                        const roundShuffler = shufflerSchedule?.shufflerByRound[round.roundNumber];
                         return (
                           <div key={round.id} className="rounded-lg border p-3.5 space-y-2.5">
                             <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="font-mono text-sm font-bold">
                                   Round {round.roundNumber}
                                 </span>
@@ -949,6 +1033,12 @@ export default function ActiveGamePage() {
                                 >
                                   {round.outcome === "ANNOUNCER_WON" ? "Win" : "Penalty"}
                                 </Badge>
+                                {roundShuffler && (
+                                  <Badge variant="outline" className="text-[10px] gap-1">
+                                    <Shuffle className="h-2.5 w-2.5" />
+                                    {roundShuffler.name}
+                                  </Badge>
+                                )}
                               </div>
                               <div className="flex items-center gap-1">
                                 <Button
@@ -1040,10 +1130,11 @@ export default function ActiveGamePage() {
                       <TableBody>
                         {game.rounds.map((round) => {
                           const scoreMap = new Map(round.scores.map((s) => [s.gamePlayerId, s]));
+                          const roundShuffler = shufflerSchedule?.shufflerByRound[round.roundNumber];
                           return (
                             <TableRow key={round.id}>
                               <TableCell className="align-top">
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
                                   <span className="font-mono font-semibold">
                                     R{round.roundNumber}
                                   </span>
@@ -1055,6 +1146,12 @@ export default function ActiveGamePage() {
                                   >
                                     {round.outcome === "ANNOUNCER_WON" ? "Win" : "Penalty"}
                                   </Badge>
+                                  {roundShuffler && (
+                                    <Badge variant="outline" className="text-[10px] gap-1">
+                                      <Shuffle className="h-2.5 w-2.5" />
+                                      {roundShuffler.name}
+                                    </Badge>
+                                  )}
                                 </div>
                                 {round.resultSummary && (
                                   <p className="text-[11px] text-muted-foreground mt-1 leading-snug">
@@ -1158,7 +1255,7 @@ export default function ActiveGamePage() {
           </div>
 
           {/* Right Column: Live Standings + Elimination Order */}
-          <div className="space-y-6">
+          <div className="space-y-6 lg:col-span-4">
             <Card>
               <CardHeader>
                 <CardTitle>Elimination Risk Order</CardTitle>
@@ -1174,19 +1271,32 @@ export default function ActiveGamePage() {
                       p.isEliminated,
                       p.isWinner
                     );
+                    const isShuffler =
+                      game.status === "ACTIVE" &&
+                      shufflerSchedule?.currentShuffler?.gamePlayerId === p.id;
                     return (
                       <div
                         key={p.id}
-                        className={`rounded-lg border p-3 space-y-2 ${risk.cardHighlightClass}`}
+                        className={`rounded-lg border p-3 space-y-2 transition-all ${risk.cardHighlightClass} ${
+                          isShuffler
+                            ? "border-indigo-500 ring-2 ring-indigo-500/70 shadow-sm shadow-indigo-500/10"
+                            : ""
+                        }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                             <Link
                               href={`/players/${p.playerId}`}
                               className="text-sm font-medium hover:underline truncate"
                             >
                               {p.name}
                             </Link>
+                            {isShuffler && (
+                              <Badge className="bg-indigo-600 hover:bg-indigo-600 text-white text-[10px] px-1.5 gap-1">
+                                <Shuffle className="h-2.5 w-2.5" />
+                                Shuffles R{nextRoundNumber}
+                              </Badge>
+                            )}
                             {risk.isNearElimination && (
                               <Badge
                                 variant="destructive"

@@ -13,6 +13,7 @@ import {
   Award,
   AlertCircle,
   Flame,
+  Shuffle,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { formatCurrency, formatShortDate } from "@/lib/format";
@@ -69,10 +70,36 @@ interface DashboardData {
     targetScore: number;
     betDescription: string | null;
     roundCount: number;
+    nextRoundNumber: number;
+    currentShuffler: {
+      roundNumber: number;
+      gamePlayerId: string;
+      name: string;
+      seatOrder: number;
+    } | null;
+    nextShuffler: {
+      roundNumber: number;
+      gamePlayerId: string;
+      name: string;
+      seatOrder: number;
+    } | null;
+    shufflerRotation: Array<{
+      roundNumber: number;
+      gamePlayerId: string;
+      name: string;
+      seatOrder: number;
+    }>;
+    roundShufflers: Array<{
+      roundNumber: number;
+      gamePlayerId: string;
+      name: string;
+      seatOrder: number;
+    }>;
     players: Array<{
       id: string;
       playerId: string;
       name: string;
+      seatOrder: number;
       totalScore: number;
       isEliminated: boolean;
       eliminationOrder: number | null;
@@ -257,7 +284,7 @@ export default function DashboardPage() {
                   </div>
                 </div>
 
-                <div className="grid gap-4 lg:grid-cols-2">
+                <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
                   {data.activeGameWatchlist.map((ag) => (
                     <Card key={ag.id}>
                       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
@@ -276,6 +303,43 @@ export default function DashboardPage() {
                         </Button>
                       </CardHeader>
                       <CardContent className="space-y-2.5">
+                        {ag.currentShuffler && (
+                          <div className="rounded-lg border border-primary/20 bg-primary/5 p-2.5 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                                <Shuffle className="h-3.5 w-3.5 text-primary shrink-0" />
+                                <span>
+                                  R{ag.nextRoundNumber} Shuffler:{" "}
+                                  <span className="text-primary">{ag.currentShuffler.name}</span>
+                                </span>
+                              </div>
+                              {ag.nextShuffler && (
+                                <span className="text-[11px] text-muted-foreground">
+                                  Next: <strong className="text-foreground">{ag.nextShuffler.name}</strong>
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1">
+                              {ag.shufflerRotation.map((step, idx) => (
+                                <Badge
+                                  key={`${step.gamePlayerId}-${step.roundNumber}`}
+                                  variant={idx === 0 ? "default" : "outline"}
+                                  className="text-[10px] font-medium px-1.5 py-0.5"
+                                >
+                                  R{step.roundNumber}: {step.name}
+                                </Badge>
+                              ))}
+                            </div>
+                            {ag.roundShufflers.length > 0 && (
+                              <p className="text-[11px] text-muted-foreground leading-snug">
+                                Past:{" "}
+                                {ag.roundShufflers
+                                  .map((rs) => `R${rs.roundNumber} ${rs.name}`)
+                                  .join(" → ")}
+                              </p>
+                            )}
+                          </div>
+                        )}
                         {ag.players.map((p) => {
                           const risk = getScoreRiskStyle(
                             p.totalScore,
@@ -283,19 +347,31 @@ export default function DashboardPage() {
                             p.isEliminated,
                             p.isWinner
                           );
+                          const isCurrentShuffler =
+                            ag.currentShuffler?.gamePlayerId === p.id;
                           return (
                             <div
                               key={p.id}
-                              className={`rounded-lg border p-3 space-y-1.5 transition-all ${risk.cardHighlightClass}`}
+                              className={`rounded-lg border p-3 space-y-1.5 transition-all ${risk.cardHighlightClass} ${
+                                isCurrentShuffler
+                                  ? "border-indigo-500 ring-2 ring-indigo-500/70 shadow-sm shadow-indigo-500/10"
+                                  : ""
+                              }`}
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
+                                <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                                   <Link
                                     href={`/players/${p.playerId}`}
                                     className="text-sm font-semibold truncate hover:underline"
                                   >
                                     {p.name}
                                   </Link>
+                                  {isCurrentShuffler && (
+                                    <Badge className="bg-indigo-600 hover:bg-indigo-600 text-white text-[10px] px-1.5 gap-1">
+                                      <Shuffle className="h-2.5 w-2.5" />
+                                      Shuffles R{ag.nextRoundNumber}
+                                    </Badge>
+                                  )}
                                   {p.isEliminated ? (
                                     <Badge variant="destructive" className="text-[10px] px-1.5">
                                       {ordinalLabel(p.eliminationOrder || 0)} Out

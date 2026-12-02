@@ -5,6 +5,7 @@ import {
   validatePrizeDistribution,
   evaluateRound,
   calculateFinalPayouts,
+  computeShufflerSchedule,
   type PlayerRoundState,
 } from "../game-engine";
 
@@ -278,4 +279,43 @@ test("Full game progression to winner and exact 50/30/20 prize distribution", ()
   assert.equal(byId.get("gpB")?.payoutAmount, 200);
   assert.equal(byId.get("gpC")?.payoutAmount, 0);
   assert.equal(byId.get("gpC")?.prizePercentage, 0);
+});
+
+test("computeShufflerSchedule rotates one by one in seatOrder and skips eliminated players cleanly", () => {
+  const players = [
+    { id: "gpA", name: "Alice", seatOrder: 1, isEliminated: false },
+    { id: "gpB", name: "Bob", seatOrder: 2, isEliminated: true }, // eliminated in Round 2
+    { id: "gpC", name: "Charlie", seatOrder: 3, isEliminated: false },
+    { id: "gpD", name: "Dave", seatOrder: 4, isEliminated: false },
+  ];
+
+  // Initial state (0 rounds) with all 4 active: Round 1 = Alice, then Bob, Charlie, Dave
+  const initSchedule = computeShufflerSchedule(
+    players.map((p) => ({ ...p, isEliminated: false })),
+    []
+  );
+  assert.equal(initSchedule.currentShuffler?.name, "Alice");
+  assert.equal(initSchedule.currentShuffler?.roundNumber, 1);
+  assert.equal(initSchedule.nextShuffler?.name, "Bob");
+  assert.deepEqual(
+    initSchedule.upcomingRotation.map((s) => `${s.roundNumber}:${s.name}`),
+    ["1:Alice", "2:Bob", "3:Charlie", "4:Dave"]
+  );
+
+  // After Round 1 (all 4 active) and Round 2 (all 4 active, Bob eliminated at end of R2):
+  // R1 shuffler = Alice, R2 shuffler = Bob -> R3 shuffler must be Charlie (not Dave!), then Dave, then Alice
+  const afterR2 = computeShufflerSchedule(players, [
+    { roundNumber: 1, participantIds: ["gpA", "gpB", "gpC", "gpD"] },
+    { roundNumber: 2, participantIds: ["gpA", "gpB", "gpC", "gpD"] },
+  ]);
+
+  assert.equal(afterR2.shufflerByRound[1].name, "Alice");
+  assert.equal(afterR2.shufflerByRound[2].name, "Bob");
+  assert.equal(afterR2.currentShuffler?.name, "Charlie");
+  assert.equal(afterR2.currentShuffler?.roundNumber, 3);
+  assert.equal(afterR2.nextShuffler?.name, "Dave");
+  assert.deepEqual(
+    afterR2.upcomingRotation.map((s) => `${s.roundNumber}:${s.name}`),
+    ["3:Charlie", "4:Dave", "5:Alice"]
+  );
 });
